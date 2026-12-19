@@ -1,0 +1,299 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Super Admin UID registry.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "addedBy": { "type": "string" },
+        "createdAt": { "type": "string" }
+      }
+    },
+    "StaffProfile": {
+      "title": "User Role Profile",
+      "description": "Role-based access profile for Super Admin, School Administrator, Teacher, Accountant, or Parent.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string" },
+        "linkedRecordId": { "type": "string" },
+        "active": { "type": "boolean" }
+      }
+    },
+    "SchoolClass": {
+      "title": "School Class",
+      "description": "Kindergarten (KG) and Primary (Class 1–8) classrooms.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "level": { "type": "string", "enum": ["KG", "Primary"] },
+        "section": { "type": "string" },
+        "roomNumber": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "monthlyTuition": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "SLSH"] },
+        "capacity": { "type": "number" },
+        "academicYear": { "type": "string" }
+      }
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Academic subjects mapped to classes and teachers.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" }
+      }
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student registry record with guardian and linked parent Auth UIDs.",
+      "type": "object",
+      "properties": {
+        "studentCode": { "type": "string" },
+        "fullName": { "type": "string" },
+        "gender": { "type": "string" },
+        "dateOfBirth": { "type": "string" },
+        "level": { "type": "string", "enum": ["KG", "Primary"] },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "section": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "guardianName": { "type": "string" },
+        "guardianPhone": { "type": "string" },
+        "monthlyFee": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "SLSH"] },
+        "status": { "type": "string" },
+        "parentIds": { "type": "array" }
+      }
+    },
+    "ParentRecord": {
+      "title": "Parent / Guardian",
+      "description": "Parent profile linked to one or more children.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string" },
+        "relationship": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "authUid": { "type": "string" },
+        "studentIds": { "type": "array" },
+        "active": { "type": "boolean" }
+      }
+    },
+    "TeacherRecord": {
+      "title": "Teacher",
+      "description": "Teacher record with subjects and assigned classes.",
+      "type": "object",
+      "properties": {
+        "teacherCode": { "type": "string" },
+        "fullName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "qualifications": { "type": "string" },
+        "subjectNames": { "type": "array" },
+        "assignedClassIds": { "type": "array" },
+        "status": { "type": "string" }
+      }
+    },
+    "AttendanceSheet": {
+      "title": "Attendance Sheet",
+      "description": "Daily classroom roll call.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "level": { "type": "string", "enum": ["KG", "Primary"] },
+        "date": { "type": "string" },
+        "records": { "type": "object" },
+        "presentCount": { "type": "number" },
+        "absentCount": { "type": "number" },
+        "lateCount": { "type": "number" },
+        "excusedCount": { "type": "number" },
+        "totalCount": { "type": "number" }
+      }
+    },
+    "Examination": {
+      "title": "Examination",
+      "description": "Term exam definition per class.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "term": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "classId": { "type": "string" },
+        "status": { "type": "string" }
+      }
+    },
+    "ExamResult": {
+      "title": "Exam Result",
+      "description": "Student marks, total, percentage, grade, and remark.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "marks": { "type": "object" },
+        "totalMarks": { "type": "number" },
+        "percentage": { "type": "number" },
+        "grade": { "type": "string" },
+        "published": { "type": "boolean" }
+      }
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Dual-currency USD/SLSH student fee invoice.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string" },
+        "studentId": { "type": "string" },
+        "level": { "type": "string" },
+        "currency": { "type": "string", "enum": ["USD", "SLSH"] },
+        "netAmount": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "balance": { "type": "number" },
+        "status": { "type": "string" }
+      }
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Append-only payment receipt ledger.",
+      "type": "object",
+      "properties": {
+        "receiptNumber": { "type": "string" },
+        "invoiceId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "currency": { "type": "string", "enum": ["USD", "SLSH"] },
+        "amount": { "type": "number" },
+        "method": { "type": "string" },
+        "paidDate": { "type": "string" }
+      }
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operational expense voucher in USD or SLSH.",
+      "type": "object",
+      "properties": {
+        "voucherNumber": { "type": "string" },
+        "category": { "type": "string" },
+        "level": { "type": "string" },
+        "currency": { "type": "string", "enum": ["USD", "SLSH"] },
+        "amount": { "type": "number" },
+        "status": { "type": "string" }
+      }
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private Teacher–Parent conversation thread.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "parentUid": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "unreadByTeacher": { "type": "number" },
+        "unreadByParent": { "type": "number" }
+      }
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "School-wide or class-targeted announcement.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "audience": { "type": "string" },
+        "targetClassId": { "type": "string" }
+      }
+    },
+    "AppNotification": {
+      "title": "Notification",
+      "description": "In-app alert for attendance, messages, fees, and announcements.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "read": { "type": "boolean" }
+      }
+    },
+    "TimetableSlot": {
+      "title": "Timetable Slot",
+      "description": "Class weekly schedule slot.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string" },
+        "day": { "type": "string" },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "subjectName": { "type": "string" }
+      }
+    },
+    "LearningMaterial": {
+      "title": "Learning Material",
+      "description": "Shared study materials and resources.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "classId": { "type": "string" },
+        "resourceType": { "type": "string" },
+        "resourceUrl": { "type": "string" }
+      }
+    },
+    "AuditLog": {
+      "title": "Audit Log",
+      "description": "Append-only record of sensitive actions.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "module": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" }
+      }
+    },
+    "SchoolConfig": {
+      "title": "School Configuration",
+      "description": "Global settings, exchange rate, alert flags, and grading scale.",
+      "type": "object",
+      "properties": {
+        "schoolName": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "currentTerm": { "type": "string" },
+        "defaultCurrency": { "type": "string", "enum": ["USD", "SLSH"] },
+        "slshPerUsd": { "type": "number" },
+        "seeded": { "type": "boolean" }
+      }
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminRecord" } },
+    "/staffProfiles/{uid}": { "schema": { "$ref": "#/entities/StaffProfile" } },
+    "/classes/{classId}": { "schema": { "$ref": "#/entities/SchoolClass" } },
+    "/subjects/{subjectId}": { "schema": { "$ref": "#/entities/Subject" } },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/Student" } },
+    "/parents/{parentId}": { "schema": { "$ref": "#/entities/ParentRecord" } },
+    "/teachers/{teacherId}": { "schema": { "$ref": "#/entities/TeacherRecord" } },
+    "/attendance/{sheetId}": { "schema": { "$ref": "#/entities/AttendanceSheet" } },
+    "/examinations/{examId}": { "schema": { "$ref": "#/entities/Examination" } },
+    "/examResults/{resultId}": { "schema": { "$ref": "#/entities/ExamResult" } },
+    "/invoices/{invoiceId}": { "schema": { "$ref": "#/entities/Invoice" } },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" } },
+    "/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" } },
+    "/conversations/{convId}": { "schema": { "$ref": "#/entities/Conversation" } },
+    "/conversations/{convId}/messages/{msgId}": { "description": "Real-time chat messages." },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" } },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/AppNotification" } },
+    "/timetables/{slotId}": { "schema": { "$ref": "#/entities/TimetableSlot" } },
+    "/learningMaterials/{materialId}": { "schema": { "$ref": "#/entities/LearningMaterial" } },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" } },
+    "/schoolSettings/{docId}": { "schema": { "$ref": "#/entities/SchoolConfig" } }
+  }
+}

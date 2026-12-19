@@ -1,0 +1,6 @@
+{
+  "name": "Ikhlaas School Management",
+  "description": "Comprehensive school administration system for Ikhlaas KG, Primary & Intermediate School with student records, daily attendance tracking, tuition billing, and full financial management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

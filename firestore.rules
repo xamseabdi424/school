@@ -1,0 +1,482 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'xamseabdi424@gmail.com';
+    }
+
+    function hasStaffProfile() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/staffProfiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/staffProfiles/$(request.auth.uid)).data.active == true;
+    }
+
+    function userRole() {
+      return isBootstrappedAdmin()
+        ? 'Super Admin'
+        : (hasStaffProfile() ? get(/databases/$(database)/documents/staffProfiles/$(request.auth.uid)).data.role : '');
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() &&
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+         userRole() in ['Super Admin', 'School Administrator'])
+      );
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedAdmin() || userRole() == 'Super Admin';
+    }
+
+    function isSchoolStaff() {
+      return isAdmin() || userRole() in ['Teacher', 'Accountant'];
+    }
+
+    function isTeacherOrAdmin() {
+      return isAdmin() || userRole() == 'Teacher';
+    }
+
+    function isFinanceOrAdmin() {
+      return isAdmin() || userRole() == 'Accountant';
+    }
+
+    function isParentRole() {
+      return hasStaffProfile() && userRole() == 'Parent';
+    }
+
+    function isValidLinkedUser() {
+      return isSchoolStaff() || isParentRole();
+    }
+
+    function isEmail(val) {
+      return val is string && val.size() >= 0 && val.size() <= 160 && (val == '' || val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'));
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isYearMonth(val) {
+      return val is string && val.size() == 7 && val.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    function isAcademicYear(val) {
+      return val is string && val.size() == 9 && val.matches('^[0-9]{4}-[0-9]{4}$');
+    }
+
+    function isCurrency(val) {
+      return val in ['USD', 'SLSH'];
+    }
+
+    function isNonNegNumber(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+
+    function isPosNumber(val, maxVal) {
+      return (val is int || val is float) && val > 0 && val <= maxVal;
+    }
+
+    // ---------------------------------------------------------
+    // 1. Admins Registry
+    // ---------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isAdmin() || request.auth.uid == userId);
+      allow list: if isSuperAdmin() && resource.data.email is string;
+      allow create: if isSuperAdmin() && isValidId(userId) &&
+        incoming().keys().hasAll(['email', 'displayName', 'addedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['email', 'displayName', 'addedBy', 'createdAt']) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSuperAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // 2. Staff & User Profiles (5 Roles)
+    // ---------------------------------------------------------
+    match /staffProfiles/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && resource.data.userId is string;
+      allow create: if isAdmin() && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'linkedRecordId', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'role', 'linkedRecordId', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().userId == userId &&
+        incoming().role in ['Super Admin', 'School Administrator', 'Teacher', 'Accountant', 'Parent'] &&
+        (incoming().role != 'Super Admin' || isSuperAdmin()) &&
+        incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 120 &&
+        isEmail(incoming().email) &&
+        incoming().active is bool &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().role != 'Super Admin' || isSuperAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role', 'linkedRecordId', 'active', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // 3. Classes & Subjects (KG & Class 1–8 dynamic)
+    // ---------------------------------------------------------
+    match /classes/{classId} {
+      allow get: if isValidLinkedUser() && isValidId(classId);
+      allow list: if isValidLinkedUser() && resource.data.level in ['KG', 'Primary'];
+      allow create: if isAdmin() && isValidId(classId) &&
+        incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+        incoming().level in ['KG', 'Primary'] &&
+        isCurrency(incoming().currency) &&
+        isNonNegNumber(incoming().monthlyTuition, 100000000) &&
+        isPosNumber(incoming().capacity, 200) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(classId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(classId);
+    }
+
+    match /subjects/{subjectId} {
+      allow get: if isValidLinkedUser() && isValidId(subjectId);
+      allow list: if isValidLinkedUser() && resource.data.name is string;
+      allow create: if isAdmin() && isValidId(subjectId) &&
+        incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(subjectId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(subjectId);
+    }
+
+    // ---------------------------------------------------------
+    // 4. Students (Scoped strictly; Parents see own children)
+    // ---------------------------------------------------------
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (isSchoolStaff() || (isParentRole() && request.auth.uid in resource.data.parentIds));
+      allow list: if (isSchoolStaff() && resource.data.level in ['KG', 'Primary']) ||
+                     (isParentRole() && request.auth.uid in resource.data.parentIds);
+      allow create: if isAdmin() && isValidId(studentId) &&
+        incoming().fullName is string && incoming().fullName.size() >= 2 && incoming().fullName.size() <= 120 &&
+        incoming().level in ['KG', 'Primary'] &&
+        incoming().status in ['Active', 'Inactive', 'Graduated', 'Transferred', 'Archived'] &&
+        isCurrency(incoming().currency) &&
+        incoming().parentIds is list && incoming().parentIds.size() <= 10 &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId) && isAdmin() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(studentId);
+    }
+
+    // ---------------------------------------------------------
+    // 5. Parents Registry
+    // ---------------------------------------------------------
+    match /parents/{parentId} {
+      allow get: if isValidId(parentId) && (isSchoolStaff() || (isParentRole() && resource.data.authUid == request.auth.uid));
+      allow list: if isSchoolStaff() && resource.data.fullName is string;
+      allow create: if isAdmin() && isValidId(parentId) &&
+        incoming().fullName is string && incoming().fullName.size() >= 2 && incoming().fullName.size() <= 120 &&
+        incoming().studentIds is list && incoming().studentIds.size() <= 20 &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(parentId) && isAdmin() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(parentId);
+    }
+
+    // ---------------------------------------------------------
+    // 6. Teachers Registry
+    // ---------------------------------------------------------
+    match /teachers/{teacherId} {
+      allow get: if isValidId(teacherId) && isValidLinkedUser();
+      allow list: if isValidLinkedUser() && resource.data.fullName is string;
+      allow create: if isAdmin() && isValidId(teacherId) &&
+        incoming().fullName is string && incoming().fullName.size() >= 2 && incoming().fullName.size() <= 120 &&
+        incoming().assignedClassIds is list && incoming().assignedClassIds.size() <= 30 &&
+        incoming().subjectNames is list && incoming().subjectNames.size() <= 20 &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(teacherId) && isAdmin() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(teacherId);
+    }
+
+    // ---------------------------------------------------------
+    // 7. Attendance Sheets
+    // ---------------------------------------------------------
+    match /attendance/{recordId} {
+      allow get: if isValidId(recordId) && isValidLinkedUser();
+      allow list: if (isSchoolStaff() && resource.data.level in ['KG', 'Primary']) ||
+                     (isParentRole() && resource.data.level in ['KG', 'Primary']);
+      allow create: if isTeacherOrAdmin() && isValidId(recordId) &&
+        isIsoDate(incoming().date) &&
+        incoming().records is map && incoming().records.size() <= 120 &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isTeacherOrAdmin() && isValidId(recordId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().classId == existing().classId &&
+        incoming().date == existing().date &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // ---------------------------------------------------------
+    // 8. Examinations & Results
+    // ---------------------------------------------------------
+    match /examinations/{examId} {
+      allow get: if isValidId(examId) && isValidLinkedUser();
+      allow list: if (isSchoolStaff() && resource.data.status in ['Draft', 'Published']) ||
+                     (isParentRole() && resource.data.status == 'Published');
+      allow create: if isTeacherOrAdmin() && isValidId(examId) &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 140 &&
+        incoming().status in ['Draft', 'Published'] &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isTeacherOrAdmin() && isValidId(examId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || existing().status != 'Published');
+      allow delete: if isAdmin() && isValidId(examId);
+    }
+
+    match /examResults/{resultId} {
+      allow get: if isValidId(resultId) && (isSchoolStaff() || (isParentRole() && resource.data.published == true));
+      allow list: if (isSchoolStaff() && resource.data.examId is string) ||
+                     (isParentRole() && resource.data.published == true);
+      allow create: if isTeacherOrAdmin() && isValidId(resultId) &&
+        incoming().marks is map && incoming().marks.size() <= 30 &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isTeacherOrAdmin() && isValidId(resultId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || existing().published == false);
+      allow delete: if isAdmin() && isValidId(resultId);
+    }
+
+    // ---------------------------------------------------------
+    // 9. Invoices, Payments (Append-Only Audit) & Expenses
+    // ---------------------------------------------------------
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && (isSchoolStaff() || isParentRole());
+      allow list: if (isSchoolStaff() && resource.data.level in ['KG', 'Primary']) ||
+                     (isParentRole() && resource.data.level in ['KG', 'Primary']);
+      allow create: if isFinanceOrAdmin() && isValidId(invoiceId) &&
+        isCurrency(incoming().currency) &&
+        isYearMonth(incoming().billingMonth) &&
+        isNonNegNumber(incoming().amountDue, 500000000) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isFinanceOrAdmin() && isValidId(invoiceId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().invoiceNumber == existing().invoiceNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (existing().status != 'Paid' && existing().status != 'Waived'));
+      allow delete: if isSuperAdmin() && isValidId(invoiceId);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isSchoolStaff() || isParentRole());
+      allow list: if (isSchoolStaff() && resource.data.level in ['KG', 'Primary']) ||
+                     (isParentRole() && resource.data.level in ['KG', 'Primary']);
+      allow create: if isFinanceOrAdmin() && isValidId(paymentId) &&
+        isCurrency(incoming().currency) &&
+        isPosNumber(incoming().amount, 500000000) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId));
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isFinanceOrAdmin();
+      allow list: if isFinanceOrAdmin() && resource.data.category is string;
+      allow create: if isFinanceOrAdmin() && isValidId(expenseId) &&
+        isCurrency(incoming().currency) &&
+        isPosNumber(incoming().amount, 1000000000) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isFinanceOrAdmin() && isValidId(expenseId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().voucherNumber == existing().voucherNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || existing().status != 'Paid');
+      allow delete: if isSuperAdmin() && isValidId(expenseId);
+    }
+
+    // ---------------------------------------------------------
+    // 10. Teacher–Parent Real-Time Private Messaging
+    // ---------------------------------------------------------
+    match /conversations/{convId} {
+      allow get: if isValidId(convId) && (isAdmin() || (isVerified() && request.auth.uid in resource.data.participantUids));
+      allow list: if isAdmin() || (isVerified() && request.auth.uid in resource.data.participantUids);
+      allow create: if isValidLinkedUser() && isValidId(convId) &&
+        incoming().participantUids is list && incoming().participantUids.size() >= 1 && incoming().participantUids.size() <= 5 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(convId) && (isAdmin() || (isVerified() && request.auth.uid in existing().participantUids)) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(convId);
+
+      match /messages/{msgId} {
+        allow get: if isValidId(msgId) && (isAdmin() || (isVerified() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participantUids));
+        allow list: if isAdmin() || (isVerified() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participantUids);
+        allow create: if isValidId(msgId) &&
+          (isAdmin() || (isVerified() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participantUids)) &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 2000 &&
+          incoming().readByUids is list && incoming().readByUids.size() <= 10 &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(msgId) &&
+          (isAdmin() || (isVerified() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participantUids)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']);
+        allow delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 11. Announcements & Notifications
+    // ---------------------------------------------------------
+    match /announcements/{annId} {
+      allow get: if isValidId(annId) && isValidLinkedUser();
+      allow list: if isValidLinkedUser() && resource.data.title is string;
+      allow create: if isTeacherOrAdmin() && isValidId(annId) &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 160 &&
+        incoming().body is string && incoming().body.size() >= 2 && incoming().body.size() <= 2000 &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(annId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(annId);
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (isAdmin() || (isVerified() && resource.data.recipientUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && resource.data.recipientUid == request.auth.uid) || (isSchoolStaff() && resource.data.targetRole == 'Staff');
+      allow create: if isTeacherOrAdmin() && isValidId(notifId) &&
+        incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 160 &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(notifId) &&
+        (isAdmin() || (isVerified() && resource.data.recipientUid == request.auth.uid)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    // ---------------------------------------------------------
+    // 12. Timetables & Library / Study Materials
+    // ---------------------------------------------------------
+    match /timetables/{slotId} {
+      allow get: if isValidId(slotId) && isValidLinkedUser();
+      allow list: if isValidLinkedUser() && resource.data.classId is string;
+      allow create: if isAdmin() && isValidId(slotId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(slotId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    match /learningMaterials/{matId} {
+      allow get: if isValidId(matId) && isValidLinkedUser();
+      allow list: if isValidLinkedUser() && resource.data.title is string;
+      allow create: if isTeacherOrAdmin() && isValidId(matId) &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 160 &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isTeacherOrAdmin() && isValidId(matId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(matId);
+    }
+
+    // ---------------------------------------------------------
+    // 13. Append-Only Audit Logs & School Config
+    // ---------------------------------------------------------
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin() && resource.data.module is string;
+      allow create: if isSchoolStaff() && isValidId(logId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().action is string && incoming().action.size() >= 1 && incoming().action.size() <= 120 &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /schoolSettings/{configId} {
+      allow get: if isValidLinkedUser() && isValidId(configId);
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(configId) &&
+        isAcademicYear(incoming().academicYear) &&
+        isCurrency(incoming().defaultCurrency) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(configId) &&
+        isAcademicYear(incoming().academicYear) &&
+        isCurrency(incoming().defaultCurrency) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
